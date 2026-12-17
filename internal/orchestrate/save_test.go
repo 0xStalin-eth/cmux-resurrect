@@ -605,7 +605,7 @@ func TestMergeUserEdits_NoBrowserCommandLeak(t *testing.T) {
 		}},
 	}
 
-	mergeUserEdits(live, existing, nil)
+	mergeUserEdits(live, existing, nil, false)
 
 	// The browser pane must NOT inherit the terminal command.
 	if got := live.Workspaces[0].Panes[2].Command; got != "" {
@@ -1208,7 +1208,7 @@ func TestMergeUserEdits_PreservesBrowserProfile(t *testing.T) {
 		}},
 	}
 
-	mergeUserEdits(live, existing, nil)
+	mergeUserEdits(live, existing, nil, false)
 
 	panes := live.Workspaces[0].Panes
 	if panes[1].Profile != "work-admin" {
@@ -1342,6 +1342,103 @@ func TestSave_DirProviderErrorFallsBackToLiveCWD(t *testing.T) {
 	}
 	if got := layout.Workspaces[0].Panes[0].Surfaces[0].CWD; got != "/home/u/proj/whatever" {
 		t.Errorf("tab cwd = %q, want the live value as last resort", got)
+	}
+}
+
+// nameMockClient extends mockClient with SurfaceNameProvider.
+type nameMockClient struct {
+	mockClient
+	names    map[string]string
+	namesErr error
+}
+
+func (m *nameMockClient) SurfaceNames() (map[string]string, error) {
+	return m.names, m.namesErr
+}
+
+func TestSave_CapturesTabNames(t *testing.T) {
+	mc := &nameMockClient{
+		mockClient: mockClient{
+			treeResp:    lazyTabTree(),
+			sidebarCWDs: map[string]string{"workspace:1": "/home/u/proj"},
+		},
+		// surface:2 was never renamed, so it is absent: its title on screen
+		// comes from the shell and must not be saved as a name.
+		names: map[string]string{"surface:1": "GRIMOIRE"},
+	}
+	dir := t.TempDir()
+	store, _ := persist.NewFileStore(dir)
+	saver := &Saver{Client: mc, Store: store}
+	layout, err := saver.Save("names", "")
+	if err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	pane := layout.Workspaces[0].Panes[0]
+	if pane.Name != "GRIMOIRE" {
+		t.Errorf("first tab name = %q, want GRIMOIRE", pane.Name)
+	}
+	if got := pane.Surfaces[0].Name; got != "" {
+		t.Errorf("unrenamed tab name = %q, want empty", got)
+	}
+}
+
+func TestSave_NameProviderErrorKeepsStoredNames(t *testing.T) {
+	dir := t.TempDir()
+	store, _ := persist.NewFileStore(dir)
+	tree := lazyTabTree()
+
+	first := &Saver{Client: &nameMockClient{
+		mockClient: mockClient{treeResp: tree, sidebarCWDs: map[string]string{"workspace:1": "/home/u/proj"}},
+		names:      map[string]string{"surface:1": "GRIMOIRE", "surface:2": "delve"},
+	}, Store: store}
+	if _, err := first.Save("names", ""); err != nil {
+		t.Fatalf("first save: %v", err)
+	}
+
+	second := &Saver{Client: &nameMockClient{
+		mockClient: mockClient{treeResp: tree, sidebarCWDs: map[string]string{"workspace:1": "/home/u/proj"}},
+		namesErr:   fmt.Errorf("session file unreadable"),
+	}, Store: store}
+	layout, err := second.Save("names", "")
+	if err != nil {
+		t.Fatalf("save must not fail when the name provider errors: %v", err)
+	}
+
+	pane := layout.Workspaces[0].Panes[0]
+	if pane.Name != "GRIMOIRE" || pane.Surfaces[0].Name != "delve" {
+		t.Errorf("names = %q, %q; want the stored GRIMOIRE, delve", pane.Name, pane.Surfaces[0].Name)
+	}
+}
+
+func TestSave_RemovedTabNameStaysRemoved(t *testing.T) {
+	dir := t.TempDir()
+	store, _ := persist.NewFileStore(dir)
+	tree := lazyTabTree()
+
+	first := &Saver{Client: &nameMockClient{
+		mockClient: mockClient{treeResp: tree, sidebarCWDs: map[string]string{"workspace:1": "/home/u/proj"}},
+		names:      map[string]string{"surface:2": "delve"},
+	}, Store: store}
+	if _, err := first.Save("names", ""); err != nil {
+		t.Fatalf("first save: %v", err)
+	}
+
+	// The user cleared the tab's name in cmux, so it is no longer reported.
+	second := &Saver{Client: &nameMockClient{
+		mockClient: mockClient{treeResp: tree, sidebarCWDs: map[string]string{"workspace:1": "/home/u/proj"}},
+		names:      map[string]string{},
+	}, Store: store}
+	layout, err := second.Save("names", "")
+	if err != nil {
+		t.Fatalf("second save: %v", err)
+	}
+
+	if got := layout.Workspaces[0].Panes[0].Surfaces[0].Name; got != "" {
+		t.Errorf("tab name = %q, want empty after the user removed it", got)
+	}
+	if layout.Revision != 2 {
+		t.Errorf("revision = %d, want 2: a removed name is a change", layout.Revision)
 	}
 }
 

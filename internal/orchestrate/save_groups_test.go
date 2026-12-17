@@ -780,7 +780,7 @@ func TestMergeUserEdits_DuplicateTitlesAcrossGroupsKeepTheirOwnEdits(t *testing.
 		},
 	}
 
-	mergeUserEdits(live, existing, nil)
+	mergeUserEdits(live, existing, nil, false)
 
 	backend := live.Workspaces[0]
 	if backend.Description != "the go api" || backend.Panes[0].Command != "make run" {
@@ -812,7 +812,7 @@ func TestMergeUserEdits_SameTitleInOneGroupPairsInFileOrder(t *testing.T) {
 		{Title: "repo", Group: "Cmux", Description: "second", Panes: []model.Pane{{Type: "terminal", Index: 0, Command: "claude --resume bbb"}}},
 	}}
 
-	mergeUserEdits(live, existing, nil)
+	mergeUserEdits(live, existing, nil, false)
 
 	first := live.Workspaces[0]
 	if first.Description != "first" || first.Panes[0].Command != "claude --resume aaa" {
@@ -849,7 +849,7 @@ func TestMergeUserEdits_StoredWorkspaceIsUsedOnlyOnce(t *testing.T) {
 				{Title: "repo", Group: testCase.storedGroup, Description: "saved", Panes: []model.Pane{{Type: "terminal", Index: 0, Command: "claude --resume aaa"}}},
 			}}
 
-			mergeUserEdits(live, existing, nil)
+			mergeUserEdits(live, existing, nil, false)
 
 			if live.Workspaces[0].Panes[0].Command != "claude --resume aaa" {
 				t.Errorf("first repo did not inherit the stored edits: %+v", live.Workspaces[0])
@@ -870,7 +870,7 @@ func TestMergeUserEdits_FallsBackToTitleForAWorkspaceThatJoinedAGroup(t *testing
 		{Title: "api", Description: "saved before groups", Panes: []model.Pane{{Type: "terminal", Index: 0, Command: "make run"}}},
 	}}
 
-	mergeUserEdits(live, existing, nil)
+	mergeUserEdits(live, existing, nil, false)
 
 	merged := live.Workspaces[0]
 	if merged.Description != "saved before groups" || merged.Panes[0].Command != "make run" {

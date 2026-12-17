@@ -117,7 +117,7 @@ func (s *Saver) Save(name, description string) (*model.Layout, error) {
 		if groupErr != nil {
 			keepExistingGroups(layout, existing)
 		}
-		mergeUserEdits(layout, existing, geoResolved)
+		mergeUserEdits(layout, existing, geoResolved, extras.names == nil)
 		dropCrexCommands(layout)
 	}
 
@@ -260,6 +260,11 @@ func callerWindowRef(c *client.CallerInfo) string {
 type liveExtras struct {
 	profiles map[string]string // browser profile slug (GitHub #9)
 	dirs     map[string]string // persisted working directory (GitHub #8)
+
+	// names holds the tab names the user chose. It is nil when the backend
+	// could not report them, which is not the same as "no tab was renamed":
+	// only in the nil case does a re-save keep the names of the saved layout.
+	names map[string]string
 }
 
 // gatherExtras collects the optional per-surface data a backend can report.
@@ -274,6 +279,11 @@ func (s *Saver) gatherExtras() liveExtras {
 	if dp, ok := s.Client.(client.SurfaceDirectoryProvider); ok {
 		if m, err := dp.SurfaceDirectories(); err == nil {
 			e.dirs = m
+		}
+	}
+	if np, ok := s.Client.(client.SurfaceNameProvider); ok {
+		if m, err := np.SurfaceNames(); err == nil {
+			e.names = m
 		}
 	}
 	return e
@@ -365,6 +375,7 @@ func (s *Saver) buildWorkspace(tw client.TreeWorkspace, extras liveExtras) (*mod
 			// Surface 0 → flat Pane fields (backward-compatible).
 			surf := tp.Surfaces[0]
 			pane.Type = surf.Type
+			pane.Name = extras.names[surf.Ref]
 			if surf.URL != nil {
 				pane.URL = *surf.URL
 			}
@@ -392,6 +403,7 @@ func (s *Saver) buildWorkspace(tw client.TreeWorkspace, extras liveExtras) (*mod
 			for _, extra := range tp.Surfaces[1:] {
 				es := model.Surface{
 					Type: extra.Type,
+					Name: extras.names[extra.Ref],
 				}
 				if extra.URL != nil {
 					es.URL = *extra.URL
@@ -1395,6 +1407,14 @@ func layoutContentChanged(a, b *model.Layout) bool {
 			if pa.Type != pb.Type || pa.Split != pb.Split || pa.Command != pb.Command || pa.URL != pb.URL || pa.Focus != pb.Focus || pa.SplitRatio != pb.SplitRatio {
 				return true
 			}
+			if pa.Name != pb.Name || len(pa.Surfaces) != len(pb.Surfaces) {
+				return true
+			}
+			for k := range pa.Surfaces {
+				if pa.Surfaces[k].Name != pb.Surfaces[k].Name {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -1422,7 +1442,11 @@ func layoutContentChanged(a, b *model.Layout) bool {
 // one stored workspace has it and no other live workspace took it, which
 // covers a workspace that joined or left a group since the last save. Group
 // fields are never copied from the stored layout: the live sidebar owns them.
-func mergeUserEdits(live, existing *model.Layout, geoResolved map[int]bool) {
+//
+// keepNames is set when the backend could not report tab names; the stored
+// names are then kept, as a failed read must not strip them. When names were
+// read, the live ones win, so a name the user removed stays removed.
+func mergeUserEdits(live, existing *model.Layout, geoResolved map[int]bool, keepNames bool) {
 	if live.Description == "" && existing.Description != "" {
 		live.Description = existing.Description
 	}
@@ -1511,6 +1535,16 @@ func mergeUserEdits(live, existing *model.Layout, geoResolved map[int]bool) {
 				ls := &lp.Surfaces[k]
 				if k < len(ep.Surfaces) && ls.Type == "browser" && ls.Profile == "" && ep.Surfaces[k].Profile != "" {
 					ls.Profile = ep.Surfaces[k].Profile
+				}
+			}
+			if keepNames {
+				if lp.Name == "" {
+					lp.Name = ep.Name
+				}
+				for k := range lp.Surfaces {
+					if k < len(ep.Surfaces) && lp.Surfaces[k].Name == "" {
+						lp.Surfaces[k].Name = ep.Surfaces[k].Name
+					}
 				}
 			}
 		}

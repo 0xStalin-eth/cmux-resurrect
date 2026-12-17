@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- **`crex save` keeps the names you gave your tabs (cmux)**: each tab you renamed is saved with its name, and restore gives it back. Only names you chose are kept: a tab whose title comes from its shell or an AI CLI (a path, "✳ Claude Code") is saved without one, so a passing title never sticks. The names come from cmux's session file; if it can't be read, a re-save keeps the names already in the layout
+
 ## [v1.30.0] — 2026-12-16
 
 ### Added
