@@ -127,33 +127,95 @@ func showWorkspace(o wf, ws model.Workspace, indent string, isAnchor bool) {
 		if p.Split != "" {
 			desc = magentaStyle.Render("→"+p.Split) + " "
 		}
-		switch {
-		case p.Type == "browser":
-			url := p.URL
-			if len(url) > 50 {
-				url = url[:47] + "..."
+
+		// A pane with one unnamed tab prints on one line, as it always did;
+		// otherwise every tab gets its own block under the pane.
+		tabs := paneTabs(p)
+		if len(tabs) == 1 && tabs[0].Name == "" {
+			desc += tabDesc(tabs[0], 50)
+			if p.Focus {
+				desc += " " + yellowStyle.Render("★")
 			}
-			if url != "" {
-				desc += cyanStyle.Render("🌐 " + url)
-			} else {
-				desc += dimStyle.Render("🌐 browser")
-			}
-		case p.Command != "":
-			cmd := p.Command
-			if len(cmd) > 50 {
-				cmd = cmd[:47] + "..."
-			}
-			desc += cyanStyle.Render(cmd)
-		default:
-			desc += dimStyle.Render("shell")
+			o.f("%s%s %s\n", indent, prefix, desc)
+			continue
 		}
+
+		count := fmt.Sprintf("%d tabs", len(tabs))
+		if len(tabs) == 1 {
+			count = "1 tab"
+		}
+		desc += dimStyle.Render(count)
 		if p.Focus {
 			desc += " " + yellowStyle.Render("★")
 		}
-
 		o.f("%s%s %s\n", indent, prefix, desc)
+
+		under := indent + dimStyle.Render("│   ")
+		if isLast {
+			under = indent + "    "
+		}
+		showTabs(o, tabs, under)
 	}
 	o.ln()
+}
+
+// paneTabs returns every tab of a pane in order: the first one lives in the
+// pane's own fields, the rest in Surfaces.
+func paneTabs(p model.Pane) []model.Surface {
+	first := model.Surface{Type: p.Type, Name: p.Name, Command: p.Command, CWD: p.CWD, URL: p.URL}
+	return append([]model.Surface{first}, p.Surfaces...)
+}
+
+// showTabs prints one block per tab: its name, the folder it reopens in and
+// what runs there, so a restore can be checked tab by tab before it happens.
+func showTabs(o wf, tabs []model.Surface, indent string) {
+	for i, tab := range tabs {
+		isLast := i == len(tabs)-1
+		branch, under := "├──", "│   "
+		if isLast {
+			branch, under = "└──", "    "
+		}
+
+		name := greenStyle.Render(tab.Name)
+		if tab.Name == "" {
+			name = dimStyle.Render(fmt.Sprintf("tab %d", i+1))
+		}
+		if tab.Focus {
+			name += " " + yellowStyle.Render("★")
+		}
+		o.f("%s%s %s\n", indent, dimStyle.Render(branch), name)
+
+		nested := indent + dimStyle.Render(under)
+		if tab.CWD != "" {
+			o.f("%s%s\n", nested, dimStyle.Render("cwd "+tab.CWD))
+		}
+		o.f("%s%s %s\n", nested, dimStyle.Render("└──"), tabDesc(tab, 80))
+	}
+}
+
+// tabDesc says what a tab runs: its page for a browser, its command, or a
+// plain shell, cut to limit characters. A tab block has room for a whole
+// "claude --resume <id>", so the id can be copied from it.
+func tabDesc(tab model.Surface, limit int) string {
+	switch {
+	case tab.Type == "browser":
+		url := tab.URL
+		if len(url) > limit {
+			url = url[:limit-3] + "..."
+		}
+		if url != "" {
+			return cyanStyle.Render("🌐 " + url)
+		}
+		return dimStyle.Render("🌐 browser")
+	case tab.Command != "":
+		cmd := tab.Command
+		if len(cmd) > limit {
+			cmd = cmd[:limit-3] + "..."
+		}
+		return cyanStyle.Render(cmd)
+	default:
+		return dimStyle.Render("shell")
+	}
 }
 
 // showGroupHeader renders a group's header line: its name and the same

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **`crex save` keeps the names you gave your tabs (cmux)**: each tab you renamed is saved with its name, and restore gives it back. Only names you chose are kept: a tab whose title comes from its shell or an AI CLI (a path, "✳ Claude Code") is saved without one, so a passing title never sticks. The names come from cmux's session file; if it can't be read, a re-save keeps the names already in the layout
+- **`crex show` lists every tab**: a pane with several tabs, or a named one, now shows each tab with its name, the folder it reopens in and what runs there, including the whole `claude --resume <id>`. Before, only the first tab of each pane was shown. A pane with one unnamed tab prints as before
 
 ## [v1.30.0] — 2026-12-16
 

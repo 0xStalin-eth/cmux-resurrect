@@ -130,6 +130,40 @@ func TestShow_GroupedLayout(t *testing.T) {
 	}
 }
 
+// TestShow_ListsEveryTab: a pane with several tabs shows each one with its
+// name, folder and what it will run, so a restore can be checked tab by tab.
+func TestShow_ListsEveryTab(t *testing.T) {
+	layout := &model.Layout{
+		Name:    "tabs",
+		Version: 1,
+		SavedAt: showSavedAt,
+		Workspaces: []model.Workspace{{
+			Title: "audit",
+			CWD:   "/audit",
+			Panes: []model.Pane{{
+				Type:    "terminal",
+				CWD:     "/audit",
+				Command: "claude --resume e36f5995",
+				Focus:   true,
+				Surfaces: []model.Surface{
+					{Type: "terminal", Name: "delve", CWD: "/audit/delve"},
+					{Type: "terminal", Name: "tome", CWD: "/audit", Command: "claude --resume ca2af095"},
+				},
+			}},
+		}},
+	}
+
+	got := runShowFixture(t, layout)
+
+	want := "   audit\n   cwd /audit\n   └── 3 tabs ★\n" +
+		"       ├── tab 1\n       │   cwd /audit\n       │   └── claude --resume e36f5995\n" +
+		"       ├── delve\n       │   cwd /audit/delve\n       │   └── shell\n" +
+		"       └── tome\n           cwd /audit\n           └── claude --resume ca2af095\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("show output for a pane with tabs:\n%s\nwant it to contain\n%s", got, want)
+	}
+}
+
 // TestShow_RawIsUntouched guards --raw, which must keep dumping the file
 // as is now that the default view regroups workspaces.
 func TestShow_RawIsUntouched(t *testing.T) {
